@@ -1,0 +1,257 @@
+git<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DevOps Todo</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1>DevOps Todo</h1>
+      <p class="subtitle">FastAPI + SQLite (<code>data/todos.db</code>)</p>
+    </header>
+
+    <section class="card">
+      <form id="todo-form" class="todo-form">
+        <div class="form-row">
+          <input
+            type="text"
+            id="todo-title"
+            placeholder="What needs to be done?"
+            maxlength="200"
+            required
+          />
+          <select id="todo-priority" aria-label="Priority">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High</option>
+          </select>
+          <button type="submit" class="btn-primary">Add Task</button>
+        </div>
+        <input
+          type="text"
+          id="todo-description"
+          placeholder="Optional description..."
+          maxlength="1000"
+        />
+      </form>
+    </section>
+
+    <section class="toolbar">
+      <div class="filters" role="group" aria-label="Filter tasks">
+        <button class="filter-btn active" data-filter="all">All</button>
+        <button class="filter-btn" data-filter="active">Active</button>
+        <button class="filter-btn" data-filter="completed">Completed</button>
+      </div>
+      <span id="task-count" class="task-count">0 tasks</span>
+    </section>
+
+    <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+    <ul id="todo-list" class="todo-list"></ul>
+    <p id="empty-state" class="empty-state hidden">
+      No tasks here yet. Add one above to get started.
+    </p>
+  </main>
+
+  <script>
+    const API_BASE = "/api/todos";
+    const form = document.getElementById("todo-form");
+    const titleInput = document.getElementById("todo-title");
+    const descInput = document.getElementById("todo-description");
+    const prioritySelect = document.getElementById("todo-priority");
+    const todoList = document.getElementById("todo-list");
+    const emptyState = document.getElementById("empty-state");
+    const taskCount = document.getElementById("task-count");
+    const errorBanner = document.getElementById("error-banner");
+    const filterButtons = document.querySelectorAll(".filter-btn");
+
+    let currentFilter = "all";
+
+    function showError(message) {
+      errorBanner.textContent = message;
+      errorBanner.classList.remove("hidden");
+    }
+
+    function clearError() {
+      errorBanner.textContent = "";
+      errorBanner.classList.add("hidden");
+    }
+
+    async function fetchTodos() {
+      clearError();
+      try {
+        const res = await fetch(`${API_BASE}?status=${currentFilter}`);
+        if (!res.ok) throw new Error(`Server error (${res.status})`);
+        const todos = await res.json();
+        renderTodos(todos);
+      } catch (err) {
+        showError(`Could not load tasks: ${err.message}`);
+      }
+    }
+
+    function renderTodos(todos) {
+      todoList.innerHTML = "";
+      taskCount.textContent = `${todos.length} ${todos.length === 1 ? "task" : "tasks"}`;
+
+      if (todos.length === 0) {
+        emptyState.classList.remove("hidden");
+        return;
+      }
+      emptyState.classList.add("hidden");
+
+      for (const todo of todos) {
+        const li = document.createElement("li");
+        li.className = `todo-item ${todo.completed ? "completed" : ""}`;
+
+        const main = document.createElement("div");
+        main.className = "todo-main";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = todo.completed;
+        checkbox.setAttribute("aria-label", `Mark "${todo.title}" as completed`);
+        checkbox.addEventListener("change", () => toggleTodo(todo.id, checkbox.checked));
+
+        const textWrap = document.createElement("div");
+        textWrap.className = "todo-text";
+
+        const titleEl = document.createElement("span");
+        titleEl.className = "todo-title";
+        titleEl.textContent = todo.title;
+        textWrap.appendChild(titleEl);
+
+        if (todo.description) {
+          const descEl = document.createElement("p");
+          descEl.className = "todo-desc";
+          descEl.textContent = todo.description;
+          textWrap.appendChild(descEl);
+        }
+
+        main.appendChild(checkbox);
+        main.appendChild(textWrap);
+
+        const actions = document.createElement("div");
+        actions.className = "todo-actions";
+
+        const badge = document.createElement("span");
+        badge.className = `badge badge-${todo.priority}`;
+        badge.textContent = todo.priority;
+
+        const editBtn = document.createElement("button");
+        editBtn.className = "btn-ghost";
+        editBtn.textContent = "Edit";
+        editBtn.addEventListener("click", () => editTodo(todo));
+
+        const deleteBtn = document.createElement("button");
+        deleteBtn.className = "btn-ghost btn-delete";
+        deleteBtn.textContent = "Delete";
+        deleteBtn.addEventListener("click", () => deleteTodo(todo.id));
+
+        actions.appendChild(badge);
+        actions.appendChild(editBtn);
+        actions.appendChild(deleteBtn);
+
+        li.appendChild(main);
+        li.appendChild(actions);
+        todoList.appendChild(li);
+      }
+    }
+
+    async function createTodo(event) {
+      event.preventDefault();
+      clearError();
+      const title = titleInput.value.trim();
+      if (!title) return;
+
+      try {
+        const res = await fetch(API_BASE, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            description: descInput.value.trim(),
+            priority: prioritySelect.value,
+          }),
+        });
+        if (!res.ok) throw new Error(`Failed to add task (${res.status})`);
+        titleInput.value = "";
+        descInput.value = "";
+        prioritySelect.value = "medium";
+        await fetchTodos();
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    async function toggleTodo(id, completed) {
+      clearError();
+      try {
+        const res = await fetch(`${API_BASE}/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ completed }),
+        });
+        if (!res.ok) throw new Error(`Failed to update task (${res.status})`);
+        await fetchTodos();
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    async function editTodo(todo) {
+      const newTitle = window.prompt("Edit task title:", todo.title);
+      if (newTitle === null) return;
+      const trimmed = newTitle.trim();
+      if (!trimmed) {
+        showError("Title cannot be empty.");
+        return;
+      }
+
+      const newDesc = window.prompt("Edit description:", todo.description || "");
+      if (newDesc === null) return;
+
+      clearError();
+      try {
+        const res = await fetch(`${API_BASE}/${todo.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: trimmed,
+            description: newDesc.trim(),
+          }),
+        });
+        if (!res.ok) throw new Error(`Failed to edit task (${res.status})`);
+        await fetchTodos();
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    async function deleteTodo(id) {
+      clearError();
+      try {
+        const res = await fetch(`${API_BASE}/${id}`, { method: "DELETE" });
+        if (!res.ok) throw new Error(`Failed to delete task (${res.status})`);
+        await fetchTodos();
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    filterButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        filterButtons.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentFilter = btn.dataset.filter;
+        fetchTodos();
+      });
+    });
+
+    form.addEventListener("submit", createTodo);
+    fetchTodos();
+  </script>
+</body>
+</html>
