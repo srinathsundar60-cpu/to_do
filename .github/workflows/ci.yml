@@ -36,5 +36,6 @@ jobs:
           pip install -r requirements-dev.txt
 
       # Step 4: Execute automated tests
-      - name: Run Pytest
-        run: pytest -v
+      - name: Run tests
+        run: python -m pytest -v
+
