@@ -1,0 +1,15 @@
+
+services:
+  todo-app:
+    build: .
+    container_name: devops-todo-container
+    ports:
+      - "9000:8000"
+    volumes:
+      - todo-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  todo-data:
+    external: true
+    name: todo-data
